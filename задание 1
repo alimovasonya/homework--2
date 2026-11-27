@@ -1,0 +1,225 @@
+#include <stdio.h>          
+#include <ctype.h>          
+
+#define MAX_RECORDS 100     
+#define ID_MIN      1       
+#define ID_MAX      9999    
+#define SCORE_MIN   0       
+#define SCORE_MAX   100     
+#define PASS_SCORE  60      
+#define LOW_BOUND   60      
+#define HIGH_BOUND  80      
+
+typedef struct {            
+    int id;                 
+    int score;              
+} Result;                   
+
+int read_number(int *value) // функция читает то, что набрал пользователь, и проверяет: это число или буквы
+{
+    char tok[64];           // сюда положим набранное слово (максимум 63 символа)
+    int i = 0;              // счётчик, чтобы ходить по буквам слова
+    if (scanf("%63s", tok) != 1) // читаем одно слово с клавиатуры
+        return 0;           // читать нечего
+    if (tok[0] == '-')      //  слово начинается с -
+        i = 1;              //  проверяем со второй буквы
+    if (tok[i] == '\0')     // слово пустое или один -
+        return 0;           
+    for (; tok[i] != '\0'; i++)          // идём по всем буквам слова
+        if (!isdigit((unsigned char)tok[i])) // попалась буква или знак вместо цифры
+            return 0;        
+    *value = 0;             // начинаем собирать число с нуля
+    for (i = (tok[0] == '-'); tok[i] != '\0'; i++)
+        *value = *value * 10 + (tok[i] - '0'); // из  цифр собираем число
+    if (tok[0] == '-')      // если в начале -
+        *value = -*value;   
+    return 1;               
+}
+
+int load_results(Result data[], int capacity, int *size) // читаем записи из файла results.txt
+{
+    FILE *in = fopen("results.txt", "r"); //  открыть файл для чтения
+    if (in == NULL) {       // файл не нашёлся
+        printf("Load error\n"); 
+        return 0;           
+    }
+    *size = 0;              // записей ноль
+    while (1) {             // читаем записи парами, пока файл не закончится
+        int a, b;           // a — номер, b — балл
+        int r = fscanf(in, "%d", &a); // пытаемся прочитать первое число
+        if (r == EOF)       // файл закончился — всё прочитали
+            break;           
+        if (r != 1) {       // вместо числа в файле стоят буквы
+            fclose(in);     
+            printf("Load error\n"); 
+            return 0;       
+        }
+        if (fscanf(in, "%d", &b) != 1) { //  прочитать второе число
+            fclose(in);     
+            printf("Load error\n"); 
+            return 0;       
+        }
+        if (a < ID_MIN || a > ID_MAX ||   // номер студента не в границах
+            b < SCORE_MIN || b > SCORE_MAX) { // или балл не в границах
+            fclose(in);    
+            printf("Load error\n"); 
+            return 0;       
+        }
+        for (int i = 0; i < *size; i++)   // проверяем уже прочитанные записи
+            if (data[i].id == a) {        // если такой номер уже был 
+                fclose(in); 
+                printf("Load error\n"); 
+                return 0;   
+            }
+        if (*size >= capacity) { // записей уже 100, а идёт ещё одна
+            fclose(in);     
+            printf("Load error\n"); 
+            return 0;       
+        }
+        data[*size].id = a;    // сохраняем номер студента 
+        data[*size].score = b; //  его балл
+        (*size)++;          // записей на одну больше
+    }
+    fclose(in);             
+    return 1;               
+}
+
+void show(const Result data[], int size) // команда 1: показать все записи
+{
+    if (size == 0) {        // записей нет вообще
+        printf("No data\n"); 
+        return;             
+    }
+    for (int i = 0; i < size; i++)        // проходим по всем записям 
+        printf("%d %d\n", data[i].id, data[i].score); // выводим каждую: номер и балл
+}
+
+void statistics(const Result data[], int size) // команда 2: статистика
+{
+    if (size == 0) {        // записей нет
+        printf("No data\n");  
+        return;             
+    }
+    int sum = 0;            //  сумма всех баллов
+    int passed = 0;         // считаем, у кого балл 60 и выше
+    int imin = 0, imax = 0; 
+    for (int i = 0; i < size; i++) {      // один раз проходим по всем записям
+        sum += data[i].score;             // прибавляем балл к сумме
+        if (data[i].score >= PASS_SCORE)  // балл 60 или больше — зачёт
+            passed++;       
+        if (data[i].score < data[imin].score) // балл ниже минимального
+            imin = i;       
+        if (data[i].score > data[imax].score) // балл выше максимального
+            imax = i;        
+    }
+    double mean = (double)sum / size;     // сред суммы всех баллов
+    printf("Count: %d\n", size);          // кол-во записей
+    printf("Mean: %.2f\n", mean);         // средн балл с двумя знаками после точки
+    printf("Passed: %d\n", passed);       // сколько зачтено
+    printf("Min: %d %d\n", data[imin].id, data[imin].score); // мин запись
+    printf("Max: %d %d\n", data[imax].id, data[imax].score); // макс запись
+}
+
+int find_index(const Result data[], int size, int id) // команда 3: найти студента по номеру
+{
+    for (int i = 0; i < size; i++)        // смотрим записи по очереди 
+        if (data[i].id == id)             // номер совпал с искомым
+            return i;                     
+    return -1;                            // такого студента нет
+}
+
+void individual(const Result data[], int size) // команда 4:  баллы от 60 до 80 включительно
+{
+    if (size == 0) {        // записей нет
+        printf("No data\n");  
+        return;             
+    }
+    int found = 0;          // нашли ли хоть кого-то (0 — нет)
+    for (int i = 0; i < size; i++)        // проходим по всем записям 
+        if (data[i].score >= LOW_BOUND && // балл не меньше 60
+            data[i].score <= HIGH_BOUND) { // и и не больше 80
+            printf("%d %d\n", data[i].id, data[i].score); 
+            found = 1;      
+        }
+    if (!found)             // не нашли
+        printf("No matches\n"); 
+}
+
+int save_results(const Result data[], int size) // команда 5: сохранение в файл report.txt
+{
+    FILE *out = fopen("report.txt", "w"); // открытие файла ; старое содержимое удаляется
+    if (out == NULL) {      // не открылся
+        printf("Save error\n"); 
+        return 0;           
+    }
+    for (int i = 0; i < size; i++)        // идём по всем записям
+        fprintf(out, "%d %d\n", data[i].id, data[i].score); // записываем каждую в файл своей строкой
+    if (fclose(out) != 0) { // закрываем файл и проверяем
+        printf("Save error\n"); 
+        return 0;           
+    }
+    printf("Saved\n");     
+    return 1;               
+}
+
+int main(void)              
+{
+    Result data[MAX_RECORDS]; 
+    int size = 0;           // сколько записей загружено (сначала ноль)
+
+    if (!load_results(data, MAX_RECORDS, &size)) // загружаем записи из файла
+        return 1;           // файл плохой — конец программы
+
+    while (1) {             // бесконечный цикл показывает меню
+        printf("1 - Show\n");       //  показ всех записей
+        printf("2 - Statistics\n"); //  статистика
+        printf("3 - Find\n");       //  поиск по номеру
+        printf("4 - Variant\n");      
+        printf("5 - Save\n");        
+        printf("0 - Exit\n");       
+        printf("Command: ");        //  номер команды
+
+        int cmd;                // сюда попадёт номер команды
+        if (!read_number(&cmd)) { // читаем и проверяем: число или буквы
+            printf("Input error\n"); // буквы  — ошибка
+            return 1;           
+        }
+        if (cmd == 0)           // ввели 0
+            break;              // выходим из цикла
+        if (cmd < 1 || cmd > 5) { // ввели число, но не от 1 до 5
+            printf("Unknown command\n"); //  команды нет
+            continue;           // показ меню заново
+        }
+
+        switch (cmd) {          // выбираем команду
+        case 1:                 // если ввели 1
+            show(data, size);   
+            break;              
+        case 2:                 
+            statistics(data, size); // показать статистику
+            break;              
+        case 3:                 
+        {                       
+            int id;             
+            printf("Id: ");     
+            if (!read_number(&id)) { // читаем и проверяем
+                printf("Input error\n"); // буквы вместо номера 
+                return 1;       
+            }
+            int pos = find_index(data, size, id); // ищем студента
+            if (pos >= 0)       // нашли
+                printf("%d %d\n", data[pos].id, data[pos].score); // выводим номер и балл
+            else                
+                printf("Not found\n"); 
+            break;              
+        }
+        case 4:                 
+            individual(data, size); // показ баллов от 60 до 80
+            break;              
+        case 5:                
+            save_results(data, size); // сохранить всё в report.txt
+            break;              
+        }
+    }
+    return 0;               
+}
